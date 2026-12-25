@@ -1,5 +1,5 @@
 import { search, index, fold, isDuplicate, merge, brandsIn, country, CCS, TYPES, ROLES } from './search.js';
-import { parse, typeOf, roleOf } from './parse.js';
+import { parse, combine, typeOf, roleOf } from './parse.js';
 import { xlsx, vcard } from './export.js';
 
 // ---------- Texte ----------
@@ -14,7 +14,7 @@ const TXT = {
   camera: ['Karte fotografieren', 'Сфотографировать'], gallery: ['Fotos auswählen (auch mehrere)', 'Выбрать фото (можно несколько)'], manual: ['Ohne Foto eintragen', 'Ввести вручную'], pair: ['Fotos sind abwechselnd Vorder- und Rückseite', 'Фото идут парами: лицевая и обратная сторона'], where: ['Gilt für alle Karten, die du jetzt aufnimmst.', 'Применяется ко всем визиткам, которые вы сейчас добавляете.'],
   prep: ['Texterkennung laden', 'Загрузить распознавание'], prepText: ['Einmalig etwa {n} MB, am besten im WLAN. Danach liest die App Karten auch ohne Internet.', 'Один раз около {n} МБ, лучше по Wi-Fi. Затем приложение читает визитки и без интернета.'], prepOk: ['Texterkennung ist bereit, auch offline.', 'Распознавание готово, в том числе офлайн.'], prepBad: ['Die Texterkennung konnte nicht geladen werden. Prüfe die Internetverbindung und versuche es noch einmal.', 'Не удалось загрузить распознавание. Проверьте интернет и попробуйте ещё раз.'], loading: ['Wird geladen', 'Загрузка'],
   toCheck: ['Zu prüfen', 'На проверку'], reading: ['Wird gelesen …', 'Распознаётся…'], waiting: ['Wartet', 'В очереди'], failed: ['Nicht lesbar. Bitte selbst eintragen.', 'Не удалось прочитать. Введите данные вручную.'], ready: ['Gelesen, bitte prüfen', 'Прочитано, проверьте'], retry: ['Noch einmal lesen', 'Прочитать ещё раз'], drop: ['Verwerfen', 'Удалить'], readStop: ['Lesen starten', 'Начать распознавание'],
-  check: ['Karte prüfen', 'Проверка визитки'], edit: ['Bearbeiten', 'Изменить'], newCard: ['Neue Karte', 'Новая визитка'], save: ['Speichern', 'Сохранить'], cancel: ['Abbrechen', 'Отмена'], back: ['Zurück', 'Назад'], addBack: ['Rückseite hinzufügen', 'Добавить обратную сторону'], addFront: ['Foto hinzufügen', 'Добавить фото'], rawText: ['Erkannter Text', 'Распознанный текст'], rawHint: ['Erst ein Feld antippen, dann die passende Zeile. Sie wird dort eingesetzt.', 'Сначала нажмите на поле, затем на нужную строку. Она вставится в поле.'], needName: ['Bitte mindestens Name oder Firma eintragen.', 'Укажите хотя бы имя или компанию.'],
+  check: ['Karte prüfen', 'Проверка визитки'], edit: ['Bearbeiten', 'Изменить'], newCard: ['Neue Karte', 'Новая визитка'], save: ['Speichern', 'Сохранить'], cancel: ['Abbrechen', 'Отмена'], back: ['Zurück', 'Назад'], addBack: ['Rückseite fotografieren', 'Сфотографировать обратную сторону'], pickBack: ['Rückseite aus Fotos', 'Обратная сторона из галереи'], backRead: ['Rückseite wird gelesen …', 'Обратная сторона распознаётся…'], backDone: ['Rückseite gelesen, leere Felder ergänzt', 'Обратная сторона прочитана, пустые поля заполнены'], backFail: ['Auf der Rückseite wurde kein Text erkannt. Das Foto ist gespeichert.', 'На обратной стороне текст не распознан. Фото сохранено.'], addFront: ['Karte fotografieren', 'Сфотографировать визитку'], pickFront: ['Foto auswählen', 'Выбрать фото'], rawText: ['Erkannter Text', 'Распознанный текст'], rawHint: ['Erst ein Feld antippen, dann die passende Zeile. Sie wird dort eingesetzt.', 'Сначала нажмите на поле, затем на нужную строку. Она вставится в поле.'], needName: ['Bitte mindestens Name oder Firma eintragen.', 'Укажите хотя бы имя или компанию.'],
   saved: ['Gespeichert', 'Сохранено'], deleted: ['Gelöscht', 'Удалено'], undo: ['Rückgängig', 'Отменить'], del: ['Karte löschen', 'Удалить визитку'], delAsk: ['Diese Karte wirklich löschen?', 'Удалить эту визитку?'],
   dupTitle: ['Diese Person ist schon da', 'Этот человек уже есть'], dupText: ['Es bleibt ein Eintrag übrig: Die neueste Karte gilt, die ältere steht darunter im Verlauf.', 'Останется одна запись: действуют данные новой визитки, старая сохраняется в истории.'], dupMerge: ['Aktualisieren und Duplikat entfernen', 'Обновить и убрать дубликат'], dupDrop: ['Neue Karte verwerfen', 'Удалить новую визитку'], dupKeep: ['Andere Person, beide behalten', 'Это другой человек, оставить обе'], merged: ['Aktualisiert, Duplikat entfernt', 'Обновлено, дубликат убран'],
   dups: ['Duplikate prüfen', 'Проверить дубликаты'], noDups: ['Keine Duplikate gefunden.', 'Дубликатов нет.'], history: ['Frühere Karten', 'Прежние визитки'], copy: ['Kopieren', 'Копировать'], copied: ['Kopiert', 'Скопировано'], toContacts: ['In Handy-Kontakte', 'В контакты телефона'],
@@ -119,15 +119,15 @@ async function pump() {
       d.state = 'reading'; d.p = 0; draftList();
       let next;
       try {
-        const lines = [], ops = [];
+        const lines = [], sides = [], ops = [];
         for (const side of ['front', 'back']) {
           if (!d[side]) continue;
           const ph = await read('photos', d[side]), r = await ask({ blob: ph.blob }, s => { if (s.phase === 'read') { d.p = s.p; draftBar(d); } });
-          lines.push(...r.lines.map(l => ({ ...l, y: l.y + (side === 'back' ? 1e5 : 0) })));
+          lines.push(...r.lines); if (r.lines.length) sides.push(parse(r.lines));
           if (r.turned) ops.push(['photos', { id: d[side], blob: await turn(ph.blob, r.turned) }]);
         }
         if (ops.length) await write(ops);
-        next = { state: lines.length ? 'ready' : 'failed', data: parse(lines), raw: lines.map(l => l.text) };
+        next = { state: lines.length ? 'ready' : 'failed', data: sides.length ? sides.reduce(combine) : {}, raw: lines.map(l => l.text) };
         // Kette aus früheren Karten derselben Firma übernehmen
         const same = next.data.company && cards.find(c => c.chain && fold(c.company) === fold(next.data.company));
         if (same && !next.data.chain) next.data.chain = same.chain;
@@ -287,14 +287,43 @@ function form(c, title, draft) {
     return `<label${['name', 'company', 'represents', 'address', 'notes', 'tags', 'alias'].includes(k) ? ' class="full"' : ''}>${t(k === 'follow' ? 'followDate' : k)}${input}</label>`;
   };
   const dl = (id, k) => `<datalist id="${id}">${options(k).map(o => `<option value="${esc(o[1])}">`).join('')}</datalist>`;
-  app.innerHTML = backHead(t(title)) + `<div class="photos" id="pics"></div><div class="row" style="margin-bottom:16px"><label class="btn" style="color:inherit;font-size:16px"><span id="padd"></span><input id="side" type="file" accept="image/*"></label></div>
-    ${draft?.raw?.length ? `<details class="panel"><summary>${t('rawText')}</summary><p class="small dim" style="margin:8px 0">${t('rawHint')}</p><div class="chips" style="margin:0">${draft.raw.map(r => `<button type="button" class="chip" data-do="raw" data-v="${esc(r)}">${esc(r)}</button>`).join('')}</div></details>` : ''}
+  app.innerHTML = backHead(t(title)) + `<div class="photos" id="pics"></div><div class="row" style="margin-bottom:16px"><label class="btn grow" style="color:inherit;font-size:16px"><span id="padd"></span><input id="side" type="file" accept="image/*" capture="environment"></label><label class="btn grow" style="color:inherit;font-size:16px"><span id="ppick"></span><input id="side2" type="file" accept="image/*"></label></div><p id="pstate" class="dim" role="status" hidden></p>
+    <details id="raw" class="panel" hidden><summary>${t('rawText')}</summary><p class="small dim" style="margin:8px 0">${t('rawHint')}</p><div class="chips" style="margin:0"></div></details>
     <form id="form" class="panel" novalidate><div class="grid form">${FORM.map(field).join('')}</div>${dl('evs', 'event')}${dl('chs', 'chain')}<div class="row" style="margin-top:16px"><button class="main grow" type="submit">${t('save')}</button><button type="button" data-do="back">${t('cancel')}</button></div></form>`;
-  pics();
+  pics(); rawChips(draft?.raw || []);
+}
+function rawChips(list) {
+  if (!list.length) return;
+  $('#raw').hidden = false;
+  $('#raw .chips').insertAdjacentHTML('beforeend', list.map(r => `<button type="button" class="chip" data-do="raw" data-v="${esc(r)}">${esc(r)}</button>`).join(''));
+}
+/** Foto im Formular ergänzen und sofort lesen. Bereits ausgefüllte Felder bleiben unverändert. */
+async function addSide(file) {
+  const f = form$, side = f.front ? 'back' : 'front', id = uid(); let blob;
+  try { blob = await shrink(file); } catch { return toast(t('badPhoto')); }
+  await write([['photos', { id, blob }]]);
+  if (form$ !== f) return write([['photos', id]]);
+  f[side] = id; f.added.push(id); pics();
+  if (f.draft) { f.draft[side] = id; await write([['drafts', { ...f.draft }]]); }
+  const note = m => { if (form$ === f) { $('#pstate').hidden = !m; $('#pstate').textContent = m; } };
+  note(t('backRead'));
+  try {
+    if (!ocr.ready) await prepare();
+    const r = await ask({ blob });
+    if (form$ !== f) return;
+    if (r.turned) { const fixed = await turn(blob, r.turned); if (form$ !== f) return; await write([['photos', { id, blob: fixed }]]); pics(); }
+    const got = r.lines.length ? parse(r.lines) : null, el = k => $('#e-' + k);
+    if (form$ !== f) return;
+    if (!got) return note(t('backFail'));
+    const now = Object.fromEntries(Object.keys(got).map(k => [k, el(k).value.trim()])), sum = combine(now, got);
+    for (const k in sum) if (!now[k] || now[k] === 'other' || k === 'alias') el(k).value = sum[k];
+    const raw = r.lines.map(l => l.text); rawChips(raw); note(t('backDone'));
+    if (f.draft) { f.draft.raw = [...(f.draft.raw || []), ...raw]; await write([['drafts', { ...f.draft }]]); }
+  } catch (e) { console.error(e); note(t('backFail')); }
 }
 function pics() {
   $('#pics').innerHTML = [form$.front, form$.back].filter(Boolean).map(p => `<img data-photo="${p}" alt="">`).join(''); $('#pics').hidden = !form$.front;
-  $('#padd').textContent = t(form$.front ? 'addBack' : 'addFront'); showPhotos($('#pics'));
+  $('#padd').textContent = t(form$.front ? 'addBack' : 'addFront'); $('#ppick').textContent = t(form$.front ? 'pickBack' : 'pickFront'); showPhotos($('#pics'));
 }
 async function submit() {
   const v = Object.fromEntries(FORM.map(k => [k, $('#e-' + k).value.trim()]));
@@ -435,9 +464,7 @@ document.addEventListener('change', async e => {
   else if (i.id === 'ev' || i.id === 'ed') last();
   else if (i.id === 'cam' || i.id === 'gal') { const f = [...i.files]; last(); i.value = ''; await capture(f, { event: $('#ev').value.trim(), date: $('#ed').value }, i.id === 'gal' && $('#pair').checked); }
   else if (i.id === 'imp') { const f = i.files[0]; i.value = ''; if (f) await restore(f); }
-  else if (i.id === 'side' && i.files[0]) {
-    try { const id = uid(), f = i.files[0]; i.value = ''; await write([['photos', { id, blob: await shrink(f) }]]); form$[form$.front ? 'back' : 'front'] = id; form$.added.push(id); pics(); } catch (x) { if (x.message === 'photo') toast(t('badPhoto')); }
-  }
+  else if (i.id === 'side' || i.id === 'side2') { const f = i.files[0]; i.value = ''; if (f && form$) await addSide(f); }
 });
 document.addEventListener('submit', e => { e.preventDefault(); submit(); });
 const last = () => store.set('last', { event: $('#ev').value.trim(), date: $('#ed').value, on: today() });
@@ -445,7 +472,10 @@ const last = () => store.set('last', { event: $('#ev').value.trim(), date: $('#e
 let pos = 0, prev = 'cards';
 function render() {
   if (prev === 'cards') pos = scrollY;
-  urls.forEach(URL.revokeObjectURL); urls = []; form$ = null;
+  urls.forEach(URL.revokeObjectURL); urls = [];
+  // Formular ohne Speichern verlassen: neu aufgenommene Fotos nicht liegen lassen
+  if (form$?.added.length) write(orphans(form$.added, [...cards, ...drafts])).catch(() => {});
+  form$ = null;
   document.documentElement.lang = lang; document.title = L() ? 'Визитки' : 'Visitenkarten';
   const [v, id] = route(); (V[v] || V.cards)(id); nav();
   scrollTo(0, v === 'cards' ? pos : 0); prev = v;

@@ -90,3 +90,14 @@ export function parse(lines) {
   o.chain = b?.chain || '';
   return o;
 }
+
+/** Vorder- und Rückseite zu einer Karte verbinden. Hauptseite ist die mit dem Namen; die andere ergänzt leere Felder. */
+export function combine(a, b) {
+  const [m, o] = !a.name && b.name ? [b, a] : [a, b], r = { ...m };
+  for (const k in o) if (o[k] && (!r[k] || r[k] === 'other')) r[k] = o[k];
+  const x = fold(m.company), y = fold(o.company);
+  if (x && y.length > x.length && ` ${y} `.includes(` ${x} `)) r.company = o.company; // Logo-Seite "Hilton" gegen "Hilton Munich Park"
+  const other = [m.alias, o.alias, o.name !== r.name && o.name, o.company !== r.company && y !== x && o.company].filter(Boolean);
+  r.alias = [...new Set(other.join(', ').split(', '))].join(', ');
+  return r;
+}
