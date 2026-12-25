@@ -29,10 +29,11 @@ export function xlsx(rows, sheet) {
   return new Blob([b], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 const v = s => String(s || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
-export const vcard = (list, land) => new Blob([list.map(c => {
+export const vcard = (list, land, qrLabel = 'QR') => new Blob([list.map(c => {
   const n = (c.name || '').trim().split(/\s+/), last = n.length > 1 ? n.pop() : '';
-  const note = [[c.event, c.date].filter(Boolean).join(', '), c.represents, c.notes, (c.tags || []).join(', ')].filter(Boolean).join('\n');
+  const note = [[c.event, c.date].filter(Boolean).join(', '), c.represents, c.notes, (c.tags || []).join(', '), ...(c.qr || []).map(q => `${qrLabel}: ${q}`)].filter(Boolean).join('\n');
   return ['BEGIN:VCARD', 'VERSION:3.0', `N:${v(last)};${v(n.join(' '))};;;`, `FN:${v(c.name || c.company)}`, c.company && `ORG:${v(c.company)}`, c.position && `TITLE:${v(c.position)}`,
     c.mobile && `TEL;TYPE=CELL:${v(c.mobile)}`, c.phone && `TEL;TYPE=WORK,VOICE:${v(c.phone)}`, c.email && `EMAIL;TYPE=WORK:${v(c.email)}`, c.web && `URL:${v(/^https?:/.test(c.web) ? c.web : 'https://' + c.web)}`,
+    ...(c.qr || []).filter(q => /^https?:/i.test(q)).map(q => `URL:${v(q)}`),
     (c.address || c.city || c.cc) && `ADR;TYPE=WORK:;;${v(c.address)};${v(c.address?.includes(c.city) ? '' : c.city)};;;${v(land(c.cc))}`, note && `NOTE:${v(note)}`, 'END:VCARD'].filter(Boolean).join('\r\n');
 }).join('\r\n') + '\r\n'], { type: 'text/vcard' });

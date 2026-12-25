@@ -13,4 +13,5 @@ Die Texterkennung (`src/ocr-worker.js`) wird mit `npm install && npm run build` 
 ## Verwendete Open-Source-Teile
 - PaddleOCR-Modelle PP-OCRv6 (Latein) über RapidOCR 3.10.1, eslav PP-OCRv5 (Kyrillisch) über PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models: Apache 2.0
 - ONNX Runtime Web: MIT
+- zxing-wasm (QR-Codes): MIT, enthält ZXing-C++ (Apache 2.0)
 - Schrift Golos Text: SIL OFL 1.1

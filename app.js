@@ -1,5 +1,5 @@
 import { search, index, fold, isDuplicate, merge, brandsIn, country, CCS, TYPES, ROLES } from './search.js';
-import { parse, combine, typeOf, roleOf } from './parse.js';
+import { parse, combine, applyQr, qrLinks, typeOf, roleOf } from './parse.js';
 import { xlsx, vcard } from './export.js';
 
 // ---------- Texte ----------
@@ -18,6 +18,7 @@ const TXT = {
   saved: ['Gespeichert', 'Сохранено'], deleted: ['Gelöscht', 'Удалено'], undo: ['Rückgängig', 'Отменить'], del: ['Karte löschen', 'Удалить визитку'], delAsk: ['Diese Karte wirklich löschen?', 'Удалить эту визитку?'],
   dupTitle: ['Diese Person ist schon da', 'Этот человек уже есть'], dupText: ['Es bleibt ein Eintrag übrig: Die neueste Karte gilt, die ältere steht darunter im Verlauf.', 'Останется одна запись: действуют данные новой визитки, старая сохраняется в истории.'], dupMerge: ['Aktualisieren und Duplikat entfernen', 'Обновить и убрать дубликат'], dupDrop: ['Neue Karte verwerfen', 'Удалить новую визитку'], dupKeep: ['Andere Person, beide behalten', 'Это другой человек, оставить обе'], merged: ['Aktualisiert, Duplikat entfernt', 'Обновлено, дубликат убран'],
   dups: ['Duplikate prüfen', 'Проверить дубликаты'], noDups: ['Keine Duplikate gefunden.', 'Дубликатов нет.'], history: ['Frühere Karten', 'Прежние визитки'], copy: ['Kopieren', 'Копировать'], copied: ['Kopiert', 'Скопировано'], toContacts: ['In Handy-Kontakte', 'В контакты телефона'],
+  qr: ['Link aus QR-Code', 'Ссылка из QR-кода'], qrNote: ['Aus einem QR-Code auf der Visitenkarte übernommen', 'Взято из QR-кода на визитке'], qrText: ['Inhalt aus QR-Code', 'Содержимое QR-кода'], qrFound: ['QR-Code gefunden', 'Найден QR-код'], remove: ['Entfernen', 'Удалить'],
   done: ['Erledigt', 'Готово'], overdue: ['Überfällig', 'Просрочено'], noFollow: ['Nichts nachzufassen. Trage bei einer Karte ein Datum unter „Nachfassen am“ ein.', 'Напоминаний нет. Укажите в визитке дату «Связаться до».'],
   export: ['Export', 'Экспорт'], expAll: ['Alle Karten', 'Все визитки'], expNow: ['Nur aktuelle Suche und Filter', 'Только текущий поиск и фильтры'], expContacts: ['In Handy-Kontakte übernehmen', 'Перенести в контакты телефона'], expContactsText: ['Es wird eine Kontaktdatei gespeichert. Tippe sie nach dem Download an und wähle „Kontakte“.', 'Сохранится файл контактов. После загрузки нажмите на него и выберите «Контакты».'], expExcel: ['Excel-Tabelle speichern', 'Сохранить таблицу Excel'],
   share: ['Sichern und mit Kollegen teilen', 'Резервная копия и обмен с коллегами'], shareText: ['Die Karten liegen nur auf diesem Handy. Die Sicherungsdatei enthält alles samt Fotos. Du kannst sie in Google Drive ablegen oder Kollegen schicken.', 'Визитки хранятся только на этом телефоне. Файл копии содержит всё, включая фото. Его можно сохранить в Google Drive или отправить коллегам.'], backup: ['Sicherungsdatei erstellen', 'Создать файл копии'], imp: ['Sicherungsdatei einlesen', 'Загрузить файл копии'], impHint: ['Für Google Drive im Dateidialog links oben „Drive“ wählen.', 'Для Google Drive выберите «Диск» в меню выбора файла.'], lastBackup: ['Letzte Sicherung', 'Последняя копия'], never: ['noch keine', 'ещё не было'], imported: ['Neu: {a}, aktualisiert: {b}, mögliche Duplikate: {c}', 'Новых: {a}, обновлено: {b}, возможных дубликатов: {c}'], badFile: ['Das ist keine Sicherungsdatei dieser App.', 'Это не файл копии этого приложения.'],
@@ -109,6 +110,18 @@ function ask(msg, step) {
   }
   return new Promise((ok, no) => { const id = ++seq; jobs.set(id, { ok, no, step }); worker.postMessage({ id, ...msg }); });
 }
+let qrw, qseq = 0; const qjobs = new Map();
+/** Liest QR-Codes aus einem Foto. Ohne Fund oder bei Fehlern kommt eine leere Liste zurück. */
+function scanQr(blob) {
+  if (!qrw) {
+    qrw = new Worker('vendor/qr-worker.js', { type: 'module' });
+    qrw.onmessage = ({ data: d }) => { if (d.error) console.error('QR', d.error); qjobs.get(d.id)?.(d.ok || []); qjobs.delete(d.id); };
+    qrw.onerror = e => { console.error('QR', e.message); for (const f of qjobs.values()) f([]); qjobs.clear(); qrw.terminate(); qrw = null; };
+  }
+  return new Promise(ok => { const id = ++qseq; qjobs.set(id, ok); qrw.postMessage({ id, blob }); });
+}
+const isLink = s => /^https?:\/\//i.test(s), qrHref = s => isLink(s) || /^(mailto|tel):/i.test(s) ? s : '';
+const qrLine = (s, act = '') => `<div class="line"><div><div class="small dim">${t(qrHref(s) ? 'qr' : 'qrText')}</div>${qrHref(s) ? `<a href="${esc(s)}"${isLink(s) ? ' target="_blank" rel="noopener noreferrer"' : ''}>${esc(s)}</a>` : `<span class="val pre">${esc(s)}</span>`}<div class="small dim">${t('qrNote')}</div></div>${act}</div>`;
 let busy = false;
 async function pump() {
   if (busy) return;
@@ -127,11 +140,11 @@ async function pump() {
           if (r.turned) ops.push(['photos', { id: d[side], blob: await turn(ph.blob, r.turned) }]);
         }
         if (ops.length) await write(ops);
-        next = { state: lines.length ? 'ready' : 'failed', data: sides.length ? sides.reduce(combine) : {}, raw: lines.map(l => l.text) };
+        next = { state: lines.length || d.qr?.length ? 'ready' : 'failed', data: applyQr(sides.length ? sides.reduce(combine) : {}, d.qr || [], true), raw: lines.map(l => l.text) };
         // Kette aus früheren Karten derselben Firma übernehmen
         const same = next.data.company && cards.find(c => c.chain && fold(c.company) === fold(next.data.company));
         if (same && !next.data.chain) next.data.chain = same.chain;
-      } catch (e) { console.error(e); next = { state: 'failed', data: {}, raw: [] }; }
+      } catch (e) { console.error(e); next = { state: 'failed', data: applyQr({}, d.qr || [], true), raw: [] }; }
       if (!drafts.includes(d)) continue; // inzwischen verworfen
       Object.assign(d, next); delete d.p;
       await write([['drafts', { ...d }]]);
@@ -144,7 +157,8 @@ async function capture(files, info, pair) {
   for (let i = 0; i < files.length; i += step) {
     try {
       const d = { id: uid(), state: 'new', ...info, at: Date.now(), front: uid() }, ops = [['photos', { id: d.front, blob: await shrink(files[i]) }]];
-      if (pair && files[i + 1]) { d.back = uid(); ops.push(['photos', { id: d.back, blob: await shrink(files[i + 1]) }]); }
+      d.qr = await scanQr(files[i]);
+      if (pair && files[i + 1]) { d.back = uid(); ops.push(['photos', { id: d.back, blob: await shrink(files[i + 1]) }]); d.qr = [...new Set([...d.qr, ...await scanQr(files[i + 1])])]; }
       await write([...ops, ['drafts', { ...d }]]);
       drafts.push(d); draftList(); nav();
     } catch (e) { if (e.message === 'photo') toast(t('badPhoto')); }
@@ -232,14 +246,14 @@ const V = {
     const line = (k, v, href) => v ? `<div class="line"><div><div class="small dim">${t(k)}</div>${href ? `<a href="${esc(href)}"${/^https/.test(href) ? ' target="_blank" rel="noopener noreferrer"' : ''}>${esc(v)}</a>` : `<span class="val pre">${esc(v)}</span>`}</div>${['mobile', 'phone', 'email', 'address'].includes(k) ? `<button data-do="copy" data-v="${esc(v)}">${t('copy')}</button>` : ''}</div>` : '';
     const num = s => 'tel:' + s.replace(/\(0\)/g, '').replace(/[^\d+]/g, '');
     const pics = x => [x.front, x.back].filter(Boolean).map(p => `<img data-photo="${p}" alt="">`).join('');
-    app.innerHTML = backHead(c.name || c.company) + `${pics(c) ? `<div class="photos">${pics(c)}</div>` : ''}<div class="panel">${line('company', c.name ? c.company : '')}${line('position', c.position)}${line('represents', c.represents)}${line('mobile', c.mobile, num(c.mobile || ''))}${line('phone', c.phone, num(c.phone || ''))}${line('email', c.email, 'mailto:' + c.email)}${line('web', c.web, 'https://' + (c.web || '').replace(/^https?:\/\//i, ''))}${line('address', c.address)}${line('city', [c.city, country(c.cc, lang)].filter(Boolean).join(', '))}${line('event', c.event)}${line('date', day(c.date))}${line('type', TYPES[c.type]?.[L()])}${line('chain', c.chain)}${line('role', c.role !== 'other' ? ROLES[c.role]?.[L()] : '')}${line('tag', (c.tags || []).join(', '))}${line('notes', c.notes)}${line('followDate', day(c.follow))}</div>
+    app.innerHTML = backHead(c.name || c.company) + `${pics(c) ? `<div class="photos">${pics(c)}</div>` : ''}<div class="panel">${line('company', c.name ? c.company : '')}${line('position', c.position)}${line('represents', c.represents)}${line('mobile', c.mobile, num(c.mobile || ''))}${line('phone', c.phone, num(c.phone || ''))}${line('email', c.email, 'mailto:' + c.email)}${line('web', c.web, 'https://' + (c.web || '').replace(/^https?:\/\//i, ''))}${(c.qr || []).map(q => qrLine(q)).join('')}${line('address', c.address)}${line('city', [c.city, country(c.cc, lang)].filter(Boolean).join(', '))}${line('event', c.event)}${line('date', day(c.date))}${line('type', TYPES[c.type]?.[L()])}${line('chain', c.chain)}${line('role', c.role !== 'other' ? ROLES[c.role]?.[L()] : '')}${line('tag', (c.tags || []).join(', '))}${line('notes', c.notes)}${line('followDate', day(c.follow))}</div>
       <div class="row"><button class="main grow" data-do="one" data-id="${c.id}">${t('toContacts')}</button><button class="grow" data-go="edit-${c.id}">${t('edit')}</button></div>
-      ${c.past?.length ? `<h2>${t('history')}</h2>${c.past.map(p => `<div class="panel"><b>${esc([p.event, day(p.date)].filter(Boolean).join(' · ') || '–')}</b><div>${esc([p.name, p.company, p.position].filter(Boolean).join(', '))}</div><div class="small dim">${esc([p.mobile, p.phone, p.email].filter(Boolean).join(' · '))}</div>${pics(p) ? `<div class="photos" style="margin:10px 0 0">${pics(p)}</div>` : ''}</div>`).join('')}` : ''}
+      ${c.past?.length ? `<h2>${t('history')}</h2>${c.past.map(p => `<div class="panel"><b>${esc([p.event, day(p.date)].filter(Boolean).join(' · ') || '–')}</b><div>${esc([p.name, p.company, p.position].filter(Boolean).join(', '))}</div><div class="small dim">${esc([p.mobile, p.phone, p.email].filter(Boolean).join(' · '))}</div>${(p.qr || []).map(q => qrLine(q)).join('')}${pics(p) ? `<div class="photos" style="margin:10px 0 0">${pics(p)}</div>` : ''}</div>`).join('')}` : ''}
       <p style="margin-top:24px"><button class="danger" data-do="del" data-id="${c.id}">${t('del')}</button></p>`;
     showPhotos(app);
   },
   edit: id => form(cards.find(c => c.id === id), 'edit'),
-  draft: id => { const d = drafts.find(x => x.id === id); form(d && { ...d.data, event: d.event, date: d.date, front: d.front, back: d.back }, 'check', d); },
+  draft: id => { const d = drafts.find(x => x.id === id); form(d && { ...d.data, qr: qrLinks(d.qr || []), event: d.event, date: d.date, front: d.front, back: d.back }, 'check', d); },
   new: () => { const l = store.get('last', {}); form({ event: l.event || '', date: today() }, 'newCard'); },
   dups() {
     const p = pairs();
@@ -278,7 +292,7 @@ let form$ = null;
 const FORM = ['name', 'company', 'type', 'chain', 'represents', 'position', 'role', 'mobile', 'phone', 'email', 'web', 'address', 'city', 'cc', 'event', 'date', 'notes', 'tags', 'follow', 'alias'];
 function form(c, title, draft) {
   if (!c) { app.innerHTML = backHead(t(title)) + `<p class="empty">${t('gone')}</p>`; return; }
-  form$ = { base: c, draft, focus: 'name', front: c.front || '', back: c.back || '', added: [], dirty: false };
+  form$ = { base: c, draft, focus: 'name', front: c.front || '', back: c.back || '', added: [], qr: [...(c.qr || [])], dirty: false };
   const sel = (k, m) => `<select id="e-${k}">${m}</select>`, dict = (o, v) => Object.entries(o).map(([k, n]) => opt(k, n[L()], v || 'other')).join('');
   const KIND = { mobile: 'tel', phone: 'tel', email: 'email', date: 'date', follow: 'date' };
   const field = k => {
@@ -289,8 +303,23 @@ function form(c, title, draft) {
   const dl = (id, k) => `<datalist id="${id}">${options(k).map(o => `<option value="${esc(o[1])}">`).join('')}</datalist>`;
   app.innerHTML = backHead(t(title)) + `<div class="photos" id="pics"></div><div class="row" style="margin-bottom:16px"><label class="btn grow" style="color:inherit;font-size:16px"><span id="padd"></span><input id="side" type="file" accept="image/*" capture="environment"></label><label class="btn grow" style="color:inherit;font-size:16px"><span id="ppick"></span><input id="side2" type="file" accept="image/*"></label></div><p id="pstate" class="dim" role="status" hidden></p>
     <details id="raw" class="panel" hidden><summary>${t('rawText')}</summary><p class="small dim" style="margin:8px 0">${t('rawHint')}</p><div class="chips" style="margin:0"></div></details>
-    <form id="form" class="panel" novalidate><div class="grid form">${FORM.map(field).join('')}</div>${dl('evs', 'event')}${dl('chs', 'chain')}<div class="row" style="margin-top:16px"><button class="main grow" type="submit">${t('save')}</button><button type="button" data-do="back">${t('cancel')}</button></div></form>`;
-  pics(); rawChips(draft?.raw || []);
+    <div id="qrs" class="panel" hidden></div><form id="form" class="panel" novalidate><div class="grid form">${FORM.map(field).join('')}</div>${dl('evs', 'event')}${dl('chs', 'chain')}<div class="row" style="margin-top:16px"><button class="main grow" type="submit">${t('save')}</button><button type="button" data-do="back">${t('cancel')}</button></div></form>`;
+  pics(); rawChips(draft?.raw || []); qrList();
+  // Karten, die vor der QR-Funktion gespeichert wurden, einmal nachträglich prüfen
+  if (c.id && !c.qr && c.front) (async f => {
+    for (const id of [c.front, c.back].filter(Boolean)) { const p = await read('photos', id); if (p) addQr(f, await scanQr(p.blob)); }
+  })(form$);
+}
+function qrList() {
+  const el = $('#qrs'); el.hidden = !form$.qr.length;
+  el.innerHTML = form$.qr.map((q, i) => qrLine(q, `<button type="button" data-do="unqr" data-i="${i}">${t('remove')}</button>`)).join('');
+}
+function addQr(f, codes) {
+  if (form$ !== f || !codes.length) return;
+  f.qr = [...new Set([...f.qr, ...qrLinks(codes)])]; qrList();
+  const now = Object.fromEntries(FORM.map(k => [k, $('#e-' + k).value.trim()])), sum = applyQr(now, codes);
+  for (const k of FORM) if (sum[k] !== now[k]) $('#e-' + k).value = sum[k];
+  toast(t('qrFound'));
 }
 function rawChips(list) {
   if (!list.length) return;
@@ -305,6 +334,9 @@ async function addSide(file) {
   if (form$ !== f) return write([['photos', id]]);
   f[side] = id; f.added.push(id); pics();
   if (f.draft) { f.draft[side] = id; await write([['drafts', { ...f.draft }]]); }
+  const codes = await scanQr(file);
+  if (f.draft && codes.length) { f.draft.qr = [...new Set([...(f.draft.qr || []), ...codes])]; await write([['drafts', { ...f.draft }]]); }
+  addQr(f, codes);
   const note = m => { if (form$ === f) { $('#pstate').hidden = !m; $('#pstate').textContent = m; } };
   note(t('backRead'));
   try {
@@ -333,7 +365,7 @@ async function submit() {
   if (!v.chain) v.chain = cards.find(c => c.chain && fold(c.company) === fold(v.company))?.chain || brandsIn(v.company)[0]?.chain || '';
   if (v.type === 'other') v.type = typeOf(v.company);
   if (v.role === 'other') v.role = roleOf(v.position);
-  let c = { past: [], ...(base.id ? base : {}), ...v, front, back, id: base.id || uid(), created: base.created || now, updated: now };
+  let c = { past: [], ...(base.id ? base : {}), ...v, qr: form$.qr, front, back, id: base.id || uid(), created: base.created || now, updated: now };
   const twin = cards.find(x => isDuplicate(c, x)), ops = []; let msg = t('saved');
   if (twin) {
     const a = await dialog(`<h2>${t('dupTitle')}</h2>${cardHtml(twin).replace(/data-go="[^"]*"/, 'disabled style="opacity:1;background:var(--soft)"')}<p>${t('dupText')}</p>`, [['merge', t('dupMerge'), 'main'], ...(base.id ? [] : [['drop', t('dupDrop')]]), ['keep', t('dupKeep')], ['', t('cancel')]]);
@@ -391,7 +423,7 @@ async function backup() {
 const ID = /^[a-z0-9]{6,40}$/, STR = [...FORM, 'front', 'back'].filter(k => k !== 'tags');
 function clean(c) { // fremde Datei: nur bekannte Felder im erwarteten Format übernehmen
   if (!c || typeof c !== 'object' || !ID.test(c.id)) return null;
-  const flat = x => Object.fromEntries(STR.filter(k => typeof x[k] === 'string' && (!['front', 'back'].includes(k) || !x[k] || ID.test(x[k]))).map(k => [k, x[k].slice(0, 5000)]));
+  const flat = x => ({ ...(Array.isArray(x.qr) ? { qr: x.qr.filter(q => typeof q === 'string').slice(0, 20).map(q => q.slice(0, 3000)) } : {}), ...Object.fromEntries(STR.filter(k => typeof x[k] === 'string' && (!['front', 'back'].includes(k) || !x[k] || ID.test(x[k]))).map(k => [k, x[k].slice(0, 5000)])) });
   const r = { ...flat(c), id: c.id, tags: Array.isArray(c.tags) ? c.tags.filter(x => typeof x === 'string') : [], notDup: Array.isArray(c.notDup) ? c.notDup.filter(x => ID.test(x)) : [], past: Array.isArray(c.past) ? c.past.filter(x => x && typeof x === 'object').map(flat) : [], created: +c.created || Date.now(), updated: +c.updated || 0 };
   if (!TYPES[r.type]) r.type = 'other'; if (!ROLES[r.role]) r.role = 'other';
   if (r.cc && !CCS.includes(r.cc)) r.cc = '';
@@ -413,8 +445,8 @@ async function restore(file) {
   render(); toast(t('imported', { a, b, c: n }), n ? t('dups') : '', () => { location.hash = 'dups'; });
 }
 function excel() {
-  const cols = ['name', 'company', 'type', 'chain', 'represents', 'position', 'role', 'mobile', 'phone', 'email', 'web', 'address', 'city', 'cc', 'event', 'date', 'tags', 'notes', 'follow'];
-  const rows = scope().map(c => [...cols.map(k => k === 'type' ? TYPES[c.type]?.[L()] : k === 'role' ? ROLES[c.role]?.[L()] : k === 'cc' ? land(c.cc) : ['date', 'follow'].includes(k) ? day(c[k]) : k === 'tags' ? (c.tags || []).join(', ') : c[k]), (c.past || []).map(p => [p.event, day(p.date)].filter(Boolean).join(' ')).join('; ')]);
+  const cols = ['name', 'company', 'type', 'chain', 'represents', 'position', 'role', 'mobile', 'phone', 'email', 'web', 'qr', 'address', 'city', 'cc', 'event', 'date', 'tags', 'notes', 'follow'];
+  const rows = scope().map(c => [...cols.map(k => k === 'type' ? TYPES[c.type]?.[L()] : k === 'role' ? ROLES[c.role]?.[L()] : k === 'cc' ? land(c.cc) : ['date', 'follow'].includes(k) ? day(c[k]) : k === 'tags' ? (c.tags || []).join(', ') : k === 'qr' ? (c.qr || []).join('\n') : c[k]), (c.past || []).map(p => [p.event, day(p.date)].filter(Boolean).join(' ')).join('; ')]);
   download(xlsx([[...cols.map(k => t({ tags: 'tag', follow: 'followDate' }[k] || k)), t('history')], ...rows], t('cards')), `visitenkarten-${today()}.xlsx`);
 }
 
@@ -429,8 +461,9 @@ const DO = {
   async drop(b) { const d = drafts.find(x => x.id === b.dataset.id); drafts = drafts.filter(x => x !== d); await write([['drafts', d.id], ...orphans([d.front, d.back], cards)]); draftList(); nav(); },
   async done(b) { const c = cards.find(x => x.id === b.dataset.id), n = { ...c, follow: '', updated: Date.now() }; await write([['contacts', n]]); put(cards, n); render(); toast(t('done'), t('undo'), async () => { const o = { ...n, follow: c.follow, updated: Date.now() }; await write([['contacts', o]]); put(cards, o); render(); }); },
   copy(b) { navigator.clipboard.writeText(b.dataset.v).then(() => toast(t('copied')), () => {}); },
-  one(b) { const c = cards.find(x => x.id === b.dataset.id); download(vcard([c], land), `${(c.name || c.company).replace(/[^\p{L}\d]+/gu, '-')}.vcf`); toast(t('expContactsText')); },
-  vcf() { download(vcard(scope(), land), `kontakte-${today()}.vcf`); toast(t('expContactsText')); }, xlsx: excel, backup,
+  one(b) { const c = cards.find(x => x.id === b.dataset.id); download(vcard([c], land, t('qr')), `${(c.name || c.company).replace(/[^\p{L}\d]+/gu, '-')}.vcf`); toast(t('expContactsText')); },
+  vcf() { download(vcard(scope(), land, t('qr')), `kontakte-${today()}.vcf`); toast(t('expContactsText')); }, xlsx: excel, backup,
+  unqr(b) { form$.qr.splice(+b.dataset.i, 1); qrList(); },
   raw(b) { const e = $('#e-' + form$.focus); if (!e || e.tagName === 'SELECT') return; e.value = form$.focus === 'notes' && e.value ? e.value + '\n' + b.dataset.v : b.dataset.v; },
   async del(b) {
     if (await dialog(`<h2>${t('delAsk')}</h2>`, [['yes', t('del'), 'danger'], ['', t('cancel')]]) !== 'yes') return;

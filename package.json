@@ -3,8 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/ocr-worker.js --bundle --format=esm --minify --outfile=vendor/ocr-worker.js && cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs vendor/",
+    "build": "npm run build:qr && npm run build:ocr",
+    "build:qr": "esbuild src/qr-worker.js --bundle --format=esm --minify --outfile=vendor/qr-worker.js && cp node_modules/zxing-wasm/dist/reader/zxing_reader.wasm vendor/",
+    "build:ocr": "esbuild src/ocr-worker.js --bundle --format=esm --minify --outfile=vendor/ocr-worker.js && cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs vendor/",
     "start": "npx http-server -p 8080 -c-1"
   },
-  "devDependencies": { "esbuild": "^0.25.0", "onnxruntime-web": "1.31.1" }
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "onnxruntime-web": "1.31.1",
+    "zxing-wasm": "^3.1.9"
+  }
 }

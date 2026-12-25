@@ -53,7 +53,7 @@ export function index(c) {
   let r = cache.get(c);
   if (r) return r;
   const all = cards(c), firms = all.map(x => x.company).join(' | ') + ' | ' + [c.chain, c.represents].join(' | ');
-  const parts = [c.name, firms, c.position, c.city, c.address, c.notes, (c.tags || []).join(' | '), c.alias, c.email, c.web,
+  const parts = [c.name, firms, c.position, c.city, c.address, c.notes, (c.tags || []).join(' | '), c.alias, c.email, c.web, ...(c.qr || []),
     ...all.flatMap(x => [x.event, x.name, x.position, x.city]),
     ...brandsIn(firms).flatMap(b => [...b.names, b.chain]),
     ...citiesIn(c.city + ' | ' + c.address).flatMap(x => x.names),
@@ -110,20 +110,21 @@ export function isDuplicate(a, b) {
   return !!(na && nb && share && na.length > 7 && near(na, nb, 1) && fold(a.company) === fold(b.company));
 }
 const FIELDS = ['name', 'company', 'type', 'chain', 'represents', 'position', 'role', 'mobile', 'phone', 'email', 'web', 'address', 'city', 'cc'];
-const PAST = ['event', 'date', 'name', 'company', 'position', 'mobile', 'phone', 'email', 'web', 'address', 'city', 'front', 'back'];
-export const pastOf = c => Object.fromEntries(PAST.filter(k => c[k]).map(k => [k, c[k]]));
+const PAST = ['event', 'date', 'name', 'company', 'position', 'mobile', 'phone', 'email', 'web', 'address', 'city', 'qr', 'front', 'back'];
+export const pastOf = c => Object.fromEntries(PAST.filter(k => c[k]?.length).map(k => [k, c[k]]));
 /** Führt zwei Einträge zu einem zusammen: Angaben der neuesten Karte gelten, die ältere wird Verlauf. */
 export function merge(old, neu) {
   const [m, o] = (neu.date || '') >= (old.date || '') ? [neu, old] : [old, neu], r = { ...old, ...m, id: old.id, created: old.created || neu.created };
   for (const k of FIELDS) if (!r[k] || (k === 'type' || k === 'role') && r[k] === 'other') r[k] = m[k] && m[k] !== 'other' ? m[k] : o[k] || m[k] || '';
   // Hat die Person die Firma gewechselt, gehören alte Firmenangaben nur noch in den Verlauf.
   if (m.company && o.company && fold(m.company) !== fold(o.company)) for (const k of ['chain', 'represents', 'phone', 'email', 'web', 'address', 'city', 'cc', 'position']) r[k] = m[k] || '';
+  r.qr = fold(m.company) !== fold(o.company) && m.company && o.company ? m.qr || [] : [...new Set([...(m.qr || []), ...(o.qr || [])])];
   r.tags = [...new Set([...(old.tags || []), ...(neu.tags || [])])];
   r.notes = [...new Set([m.notes, o.notes].map(x => (x || '').trim()).filter(Boolean))].join('\n');
   r.alias = [...new Set([m.alias, o.alias].filter(Boolean))].join(', ');
   r.follow = m.follow || o.follow || '';
   r.notDup = [...new Set([...(old.notDup || []), ...(neu.notDup || [])])];
-  const seen = new Set(), key = x => JSON.stringify(PAST.map(k => k === 'front' || k === 'back' ? '' : x[k] || ''));
+  const seen = new Set(), key = x => JSON.stringify(PAST.map(k => k === 'front' || k === 'back' ? '' : x[k]?.length ? x[k] : ''));
   seen.add(key(m));
   r.past = [pastOf(o), ...(old.past || []), ...(neu.past || [])].filter(x => !seen.has(key(x)) && seen.add(key(x))).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   r.front = m.front || (r.past.length ? '' : o.front) || ''; r.back = m.back || (r.past.length ? '' : o.back) || '';

@@ -101,3 +101,40 @@ export function combine(a, b) {
   r.alias = [...new Set(other.join(', ').split(', '))].join(', ');
   return r;
 }
+
+/** Inhalt eines QR-Codes: Kontaktdaten (vCard/MECARD) als Felder und/oder ein Eintrag für die Linkliste. */
+export function readQr(text) {
+  const un = s => s.replace(/\\n/gi, ', ').replace(/\\([,;:\\])/g, '$1').trim(), f = {}, links = [];
+  const web = u => { u = un(u); if (/^[\w-]+(\.[\w-]+)+/.test(u)) u = 'https://' + u; if (/^https?:\/\//i.test(u)) { links.push(u); f.web ||= u.replace(/^https?:\/\//i, '').replace(/\/$/, ''); } };
+  if (/^BEGIN:VCARD/i.test(text)) {
+    for (const row of text.replace(/=\r?\n/g, '').replace(/\r?\n[ \t]/g, '').split(/\r?\n/)) {
+      const m = row.match(/^(?:[\w-]+\.)?([\w-]+)((?:;[^:]*)?):(.*)$/); if (!m) continue;
+      const k = m[1].toUpperCase(), p = m[2].toUpperCase(); let v = m[3];
+      if (p.includes('QUOTED-PRINTABLE')) { try { v = decodeURIComponent(v.replace(/%/g, '%25').replace(/=([0-9A-F]{2})/gi, '%$1')); } catch { /* unverändert */ } }
+      if (!v.replace(/;/g, '').trim()) continue;
+      const parts = v.split(/(?<!\\);/).map(un);
+      if (k === 'FN') f.name = un(v); else if (k === 'N' && !f.name) f.name = [parts[1], parts[0]].filter(Boolean).join(' ');
+      else if (k === 'ORG') f.company = parts[0]; else if (k === 'TITLE') f.position = un(v);
+      else if (k === 'TEL') { const t = un(v).replace(/^tel:/i, ''); if (!p.includes('FAX')) f[/CELL|MOBIL/.test(p) || isMobile(t) ? 'mobile' : 'phone'] ||= t; }
+      else if (k === 'EMAIL') f.email ||= un(v).toLowerCase(); else if (k === 'URL') web(v);
+      else if (k === 'ADR' && !f.address) { f.address = [parts[2], [parts[5], parts[3]].filter(Boolean).join(' '), parts[6]].filter(Boolean).join(', '); f.city = parts[3] || ''; }
+    }
+  } else if (/^MECARD:/i.test(text)) {
+    for (const row of text.slice(7).split(/(?<!\\);/)) {
+      const i = row.indexOf(':'), k = row.slice(0, i).toUpperCase(), v = un(row.slice(i + 1)); if (!v) continue;
+      if (k === 'N') f.name = v.split(',').reverse().map(x => x.trim()).join(' '); else if (k === 'ORG') f.company = v; else if (k === 'TITLE') f.position = v;
+      else if (k === 'TEL') f[isMobile(v) ? 'mobile' : 'phone'] ||= v; else if (k === 'EMAIL') f.email = v.toLowerCase(); else if (k === 'ADR') f.address = v; else if (k === 'URL') web(v);
+    }
+  } else return { fields: {}, links: [/^www\./i.test(text) ? 'https://' + text : text] };
+  if (f.position) f.role = roleOf(f.position);
+  if (f.company) { f.type = typeOf(f.company); f.chain = brandsIn(f.company)[0]?.chain || ''; }
+  const c = citiesIn([f.city, f.address].join(' | '))[0]; f.cc = c?.cc || dial(f.mobile || f.phone || '');
+  return { fields: Object.fromEntries(Object.entries(f).filter(([, v]) => v)), links };
+}
+/** QR-Kontaktdaten in erkannte Daten einsetzen. Nummern, Mail und Website aus dem Code sind verlässlicher als gelesener Text. */
+export function applyQr(data, codes, trust) {
+  const r = { ...data };
+  for (const { fields } of codes.map(readQr)) for (const k in fields) if (!r[k] || r[k] === 'other' || trust && ['mobile', 'phone', 'email', 'web'].includes(k)) r[k] = fields[k];
+  return r;
+}
+export const qrLinks = codes => [...new Set(codes.flatMap(c => readQr(c).links))];
