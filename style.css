@@ -51,3 +51,16 @@ label{display:block;font-size:14px;color:var(--dim)}label>input,label>select,lab
 dialog{border:0;border-radius:14px;background:var(--card);color:var(--ink);width:min(480px,calc(100% - 32px));padding:20px}dialog::backdrop{background:#0009}
 dialog button{width:100%;margin-top:10px}dialog h2{margin-top:0}
 input[type=file]{position:absolute;width:1px;height:1px;min-height:0;opacity:0;padding:0}.btn:focus-within{outline:3px solid var(--hot);outline-offset:2px}
+.over{position:fixed;inset:0;z-index:10;background:#0b1517;color:#fff;overflow:hidden}
+.over button{background:#ffffff24;border-color:#ffffff66;color:#fff}.over .main{background:var(--hot);border-color:var(--hot);color:#fff}
+.scanner video,.veil{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.veil path{fill:#0b1517a6}.veil rect{fill:none;stroke:#fff;stroke-width:2}.veil polygon{fill:#d8432b33;stroke:#ff6a50;stroke-width:4;stroke-linejoin:round}
+.bar1{position:absolute;inset:0 0 auto;display:flex;gap:8px;padding:12px 16px}.bar1 button{background:#0b1517cc}
+.hint{position:absolute;left:16px;right:16px;text-align:center;font-size:18px;font-weight:600;text-shadow:0 1px 4px #000}
+.over .shot{position:absolute;bottom:calc(28px + env(safe-area-inset-bottom));left:calc(50% - 38px);width:76px;height:76px;border-radius:50%;background:#fff;border:6px solid #ffffff80;background-clip:padding-box}
+.after{position:absolute;inset:0;background:#0b1517;display:flex;flex-direction:column;justify-content:center;gap:10px;padding:16px max(16px,calc(50vw - 300px)) calc(16px + env(safe-area-inset-bottom))}.after[hidden]{display:none}
+.after .pic{flex:0 1 auto;width:auto;margin:0;min-height:0;display:flex;justify-content:center}.after img{max-width:100%;max-height:52vh;border-radius:4px;object-fit:contain}
+.crop{z-index:12;display:flex;flex-direction:column;padding:16px;gap:10px}.crop p{margin:0;text-align:center}.stage{position:relative;flex:1;min-height:0;touch-action:none}.stage img,.stage svg{position:absolute}.stage svg{inset:0;width:100%;height:100%}.stage polygon{fill:#d8432b22;stroke:#ff6a50;stroke-width:3}
+.stage i{position:absolute;width:52px;height:52px;margin:-26px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px #0008,inset 0 0 0 1px #0008;touch-action:none;cursor:grab}
+.photos img[data-crop]{cursor:pointer}
+.over [hidden]{display:none!important}

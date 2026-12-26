@@ -1,6 +1,7 @@
 import { search, index, fold, isDuplicate, merge, brandsIn, country, CCS, TYPES, ROLES } from './search.js';
 import { parse, combine, applyQr, qrLinks, typeOf, roleOf } from './parse.js';
 import { xlsx, vcard } from './export.js';
+import { openScanner, closeOverlays, adjust, cut } from './scanner.js';
 
 // ---------- Texte ----------
 const TXT = {
@@ -9,12 +10,15 @@ const TXT = {
   company: ['Firma / Hotel / Airline', 'Компания / отель / авиакомпания'], chain: ['Hotelkette / Airline-Gruppe', 'Сеть отелей / группа авиакомпаний'], type: ['Art', 'Тип'], event: ['Veranstaltung', 'Мероприятие'], from: ['Datum von', 'Дата с'], to: ['Datum bis', 'Дата по'], cc: ['Land', 'Страна'], city: ['Stadt', 'Город'], role: ['Bereich', 'Отдел'], position: ['Position', 'Должность'], tag: ['Schlagwort', 'Метка'], notes: ['Notizen zum Gespräch', 'Заметки о разговоре'], noteWord: ['Stichwort in Notizen', 'Слово в заметках'],
   sort: ['Sortierung', 'Сортировка'], sDate: ['Neueste zuerst', 'Сначала новые'], sName: ['Name', 'Имя'], sFirm: ['Firma', 'Компания'],
   one: ['Karte', 'визитка'], hits: ['Karten', 'визиток'], similar: ['Kein genauer Treffer. Ähnlich geschrieben:', 'Точных совпадений нет. Похожие варианты:'], none: ['Nichts gefunden. Weniger Wörter oder andere Filter probieren.', 'Ничего не найдено. Попробуйте меньше слов или другие фильтры.'], showMore: ['Mehr anzeigen', 'Показать ещё'],
-  empty: ['Noch keine Visitenkarten', 'Визиток пока нет'], emptyText: ['Fotografiere deine erste Karte. Das Auslesen passiert direkt auf dem Handy.', 'Сфотографируйте первую визитку. Распознавание происходит прямо на телефоне.'], first: ['Erste Karte erfassen', 'Добавить первую визитку'],
+  empty: ['Noch keine Visitenkarten', 'Визиток пока нет'], emptyText: ['Scanne deine erste Karte. Das Auslesen passiert direkt auf dem Handy.', 'Отсканируйте первую визитку. Распознавание происходит прямо на телефоне.'], first: ['Erste Karte erfassen', 'Добавить первую визитку'],
   name: ['Name', 'Имя'], represents: ['Zuständig für (Hotels, Airlines, Regionen)', 'Отвечает за (отели, авиакомпании, регионы)'], mobile: ['Mobil', 'Мобильный'], phone: ['Telefon', 'Телефон'], email: ['E-Mail', 'E-mail'], web: ['Website', 'Сайт'], address: ['Adresse', 'Адрес'], date: ['Datum', 'Дата'], tags: ['Schlagwörter (mit Komma trennen)', 'Метки (через запятую)'], alias: ['Weitere Schreibweisen für die Suche', 'Другие варианты написания для поиска'], followDate: ['Nachfassen am', 'Связаться до'],
-  camera: ['Karte fotografieren', 'Сфотографировать'], gallery: ['Fotos auswählen (auch mehrere)', 'Выбрать фото (можно несколько)'], manual: ['Ohne Foto eintragen', 'Ввести вручную'], pair: ['Fotos sind abwechselnd Vorder- und Rückseite', 'Фото идут парами: лицевая и обратная сторона'], where: ['Gilt für alle Karten, die du jetzt aufnimmst.', 'Применяется ко всем визиткам, которые вы сейчас добавляете.'],
+  camera: ['Karte scannen', 'Сканировать визитку'], close: ['Schließen', 'Закрыть'], torch: ['Licht', 'Свет'], shoot: ['Auslösen', 'Снять'], finish: ['Fertig', 'Готово'],
+  scanPlace: ['Karte in den Rahmen legen', 'Поместите визитку в рамку'], scanCloser: ['Näher herangehen', 'Поднесите ближе'], scanHold: ['Ruhig halten …', 'Держите неподвижно…'], scanWork: ['Wird zugeschnitten …', 'Обрезается…'], scanFlip: ['Karte umdrehen', 'Переверните визитку'], scanSwap: ['Nächste Karte auflegen', 'Положите следующую визитку'], scanBackHint: ['Jetzt die Rückseite', 'Теперь обратная сторона'], scanBack: ['Rückseite scannen', 'Сканировать обратную сторону'], scanNext: ['Nächste Karte', 'Следующая визитка'], scanAgain: ['Neu scannen', 'Сканировать заново'],
+  cropEdit: ['Ecken anpassen', 'Поправить углы'], cropHint: ['Ziehe die vier Punkte auf die Ecken der Karte.', 'Перетащите четыре точки на углы визитки.'], cropTap: ['Foto antippen, um den Zuschnitt zu ändern.', 'Нажмите на фото, чтобы изменить обрезку.'], corners: ['Ecke links oben|Ecke rechts oben|Ecke rechts unten|Ecke links unten', 'Левый верхний угол|Правый верхний угол|Правый нижний угол|Левый нижний угол'],
+  camDenied: ['Die App darf die Kamera nicht benutzen. Tippe in Chrome links neben der Adresse auf das Symbol und erlaube die Kamera. Oder nimm die Karte mit der Kamera-App auf, zugeschnitten wird sie trotzdem.', 'Приложению запрещён доступ к камере. Нажмите в Chrome на значок слева от адреса и разрешите камеру. Или снимите визитку обычной камерой, она всё равно будет обрезана.'], camFail: ['Die Kamera lässt sich nicht öffnen. Nimm die Karte mit der Kamera-App auf, zugeschnitten wird sie trotzdem.', 'Не удалось открыть камеру. Снимите визитку обычной камерой, она всё равно будет обрезана.'], camApp: ['Kamera-App öffnen', 'Открыть камеру'], gallery: ['Fotos auswählen (auch mehrere)', 'Выбрать фото (можно несколько)'], manual: ['Ohne Foto eintragen', 'Ввести вручную'], pair: ['Fotos sind abwechselnd Vorder- und Rückseite', 'Фото идут парами: лицевая и обратная сторона'], where: ['Gilt für alle Karten, die du jetzt aufnimmst.', 'Применяется ко всем визиткам, которые вы сейчас добавляете.'],
   prep: ['Texterkennung laden', 'Загрузить распознавание'], prepText: ['Einmalig etwa {n} MB, am besten im WLAN. Danach liest die App Karten auch ohne Internet.', 'Один раз около {n} МБ, лучше по Wi-Fi. Затем приложение читает визитки и без интернета.'], prepOk: ['Texterkennung ist bereit, auch offline.', 'Распознавание готово, в том числе офлайн.'], prepBad: ['Die Texterkennung konnte nicht geladen werden. Prüfe die Internetverbindung und versuche es noch einmal.', 'Не удалось загрузить распознавание. Проверьте интернет и попробуйте ещё раз.'], loading: ['Wird geladen', 'Загрузка'],
   toCheck: ['Zu prüfen', 'На проверку'], reading: ['Wird gelesen …', 'Распознаётся…'], waiting: ['Wartet', 'В очереди'], failed: ['Nicht lesbar. Bitte selbst eintragen.', 'Не удалось прочитать. Введите данные вручную.'], ready: ['Gelesen, bitte prüfen', 'Прочитано, проверьте'], retry: ['Noch einmal lesen', 'Прочитать ещё раз'], drop: ['Verwerfen', 'Удалить'], readStop: ['Lesen starten', 'Начать распознавание'],
-  check: ['Karte prüfen', 'Проверка визитки'], edit: ['Bearbeiten', 'Изменить'], newCard: ['Neue Karte', 'Новая визитка'], save: ['Speichern', 'Сохранить'], cancel: ['Abbrechen', 'Отмена'], back: ['Zurück', 'Назад'], addBack: ['Rückseite fotografieren', 'Сфотографировать обратную сторону'], pickBack: ['Rückseite aus Fotos', 'Обратная сторона из галереи'], backRead: ['Rückseite wird gelesen …', 'Обратная сторона распознаётся…'], backDone: ['Rückseite gelesen, leere Felder ergänzt', 'Обратная сторона прочитана, пустые поля заполнены'], backFail: ['Auf der Rückseite wurde kein Text erkannt. Das Foto ist gespeichert.', 'На обратной стороне текст не распознан. Фото сохранено.'], addFront: ['Karte fotografieren', 'Сфотографировать визитку'], pickFront: ['Foto auswählen', 'Выбрать фото'], rawText: ['Erkannter Text', 'Распознанный текст'], rawHint: ['Erst ein Feld antippen, dann die passende Zeile. Sie wird dort eingesetzt.', 'Сначала нажмите на поле, затем на нужную строку. Она вставится в поле.'], needName: ['Bitte mindestens Name oder Firma eintragen.', 'Укажите хотя бы имя или компанию.'],
+  check: ['Karte prüfen', 'Проверка визитки'], edit: ['Bearbeiten', 'Изменить'], newCard: ['Neue Karte', 'Новая визитка'], save: ['Speichern', 'Сохранить'], cancel: ['Abbrechen', 'Отмена'], back: ['Zurück', 'Назад'], addBack: ['Rückseite scannen', 'Сканировать обратную сторону'], pickBack: ['Rückseite aus Fotos', 'Обратная сторона из галереи'], sideRead: ['Foto wird gelesen …', 'Фото распознаётся…'], backDone: ['Foto gelesen, leere Felder ergänzt', 'Фото прочитано, пустые поля заполнены'], backFail: ['Auf dem Foto wurde kein Text erkannt. Es ist trotzdem gespeichert.', 'На фото текст не распознан. Фото сохранено.'], addFront: ['Karte scannen', 'Сканировать визитку'], pickFront: ['Foto auswählen', 'Выбрать фото'], rawText: ['Erkannter Text', 'Распознанный текст'], rawHint: ['Erst ein Feld antippen, dann die passende Zeile. Sie wird dort eingesetzt.', 'Сначала нажмите на поле, затем на нужную строку. Она вставится в поле.'], needName: ['Bitte mindestens Name oder Firma eintragen.', 'Укажите хотя бы имя или компанию.'],
   saved: ['Gespeichert', 'Сохранено'], deleted: ['Gelöscht', 'Удалено'], undo: ['Rückgängig', 'Отменить'], del: ['Karte löschen', 'Удалить визитку'], delAsk: ['Diese Karte wirklich löschen?', 'Удалить эту визитку?'],
   dupTitle: ['Diese Person ist schon da', 'Этот человек уже есть'], dupText: ['Es bleibt ein Eintrag übrig: Die neueste Karte gilt, die ältere steht darunter im Verlauf.', 'Останется одна запись: действуют данные новой визитки, старая сохраняется в истории.'], dupMerge: ['Aktualisieren und Duplikat entfernen', 'Обновить и убрать дубликат'], dupDrop: ['Neue Karte verwerfen', 'Удалить новую визитку'], dupKeep: ['Andere Person, beide behalten', 'Это другой человек, оставить обе'], merged: ['Aktualisiert, Duplikat entfernt', 'Обновлено, дубликат убран'],
   dups: ['Duplikate prüfen', 'Проверить дубликаты'], noDups: ['Keine Duplikate gefunden.', 'Дубликатов нет.'], history: ['Frühere Karten', 'Прежние визитки'], copy: ['Kopieren', 'Копировать'], copied: ['Kopiert', 'Скопировано'], toContacts: ['In Handy-Kontakte', 'В контакты телефона'],
@@ -137,7 +141,7 @@ async function pump() {
           if (!d[side]) continue;
           const ph = await read('photos', d[side]), r = await ask({ blob: ph.blob }, s => { if (s.phase === 'read') { d.p = s.p; draftBar(d); } });
           lines.push(...r.lines); if (r.lines.length) sides.push(parse(r.lines));
-          if (r.turned) ops.push(['photos', { id: d[side], blob: await turn(ph.blob, r.turned) }]);
+          if (r.turned) ops.push(['photos', { ...ph, blob: await turn(ph.blob, r.turned) }]);
         }
         if (ops.length) await write(ops);
         next = { state: lines.length || d.qr?.length ? 'ready' : 'failed', data: applyQr(sides.length ? sides.reduce(combine) : {}, d.qr || [], true), raw: lines.map(l => l.text) };
@@ -152,19 +156,25 @@ async function pump() {
     }
   } catch { /* Ladefehler wird im Kasten angezeigt */ } finally { busy = false; draftList(); }
 }
+/** Foto aus einer Datei: Karte automatisch ausschneiden. src bleibt bis zum Speichern, damit der Zuschnitt änderbar ist. */
+async function fromFile(file) {
+  const src = new Blob([file], { type: file.type });
+  try { const r = await cut(src); if (r) return { src, blob: r.blob, quad: r.quad }; } catch (e) { console.warn('Zuschnitt', e); }
+  return { src, blob: await shrink(file) };
+}
+async function addDraft({ front, back }, info) {
+  const d = { id: uid(), state: 'new', ...info, at: Date.now(), front: uid(), qr: await scanQr(front.blob) }, ops = [['photos', { ...front, id: d.front }]];
+  if (back) { d.back = uid(); ops.push(['photos', { ...back, id: d.back }]); d.qr = [...new Set([...d.qr, ...await scanQr(back.blob)])]; }
+  await write([...ops, ['drafts', { ...d }]]);
+  drafts.push(d); draftList(); nav(); pump();
+}
 async function capture(files, info, pair) {
   const step = pair ? 2 : 1;
   for (let i = 0; i < files.length; i += step) {
-    try {
-      const d = { id: uid(), state: 'new', ...info, at: Date.now(), front: uid() }, ops = [['photos', { id: d.front, blob: await shrink(files[i]) }]];
-      d.qr = await scanQr(files[i]);
-      if (pair && files[i + 1]) { d.back = uid(); ops.push(['photos', { id: d.back, blob: await shrink(files[i + 1]) }]); d.qr = [...new Set([...d.qr, ...await scanQr(files[i + 1])])]; }
-      await write([...ops, ['drafts', { ...d }]]);
-      drafts.push(d); draftList(); nav();
-    } catch (e) { if (e.message === 'photo') toast(t('badPhoto')); }
+    try { await addDraft({ front: await fromFile(files[i]), back: pair && files[i + 1] ? await fromFile(files[i + 1]) : null }, info); } catch (e) { console.error(e); if (e.message === 'photo') toast(t('badPhoto')); }
   }
-  pump();
 }
+const info = () => { const l = store.get('last', {}); return { event: ($('#ev')?.value ?? l.event ?? '').trim(), date: $('#ed')?.value || (l.on === today() && l.date) || today() }; };
 
 // ---------- Filter ----------
 let q = '', F = {}, sort = 'date', open = false, shown = 60;
@@ -221,7 +231,7 @@ const V = {
   add() {
     const last = store.get('last', {}), ev = last.event || '';
     app.innerHTML = head(t('add')) + `<div class="panel"><div class="grid form"><label>${t('event')}<input id="ev" list="evs" value="${esc(ev)}" autocomplete="off"></label><label>${t('date')}<input id="ed" type="date" value="${last.on === today() ? last.date : today()}"></label></div><datalist id="evs">${options('event').map(o => `<option value="${esc(o[1])}">`).join('')}</datalist><p class="small dim" style="margin:8px 0 14px">${t('where')}</p>
-      <label class="btn main wide">${t('camera')}<input id="cam" type="file" accept="image/*" capture="environment"></label>
+      <button class="main wide" data-do="scan">${t('camera')}</button>
       <label class="btn wide" style="margin-top:10px;color:inherit;font-size:16px">${t('gallery')}<input id="gal" type="file" accept="image/*" multiple></label>
       <label class="row nowrap" style="margin-top:12px"><input id="pair" type="checkbox" style="width:22px;min-height:22px;margin:0;flex:none"> ${t('pair')}</label>
       <button class="wide" data-go="new" style="margin-top:12px">${t('manual')}</button></div><div id="ocr"></div><div id="drafts"></div>`;
@@ -301,7 +311,7 @@ function form(c, title, draft) {
     return `<label${['name', 'company', 'represents', 'address', 'notes', 'tags', 'alias'].includes(k) ? ' class="full"' : ''}>${t(k === 'follow' ? 'followDate' : k)}${input}</label>`;
   };
   const dl = (id, k) => `<datalist id="${id}">${options(k).map(o => `<option value="${esc(o[1])}">`).join('')}</datalist>`;
-  app.innerHTML = backHead(t(title)) + `<div class="photos" id="pics"></div><div class="row" style="margin-bottom:16px"><label class="btn grow" style="color:inherit;font-size:16px"><span id="padd"></span><input id="side" type="file" accept="image/*" capture="environment"></label><label class="btn grow" style="color:inherit;font-size:16px"><span id="ppick"></span><input id="side2" type="file" accept="image/*"></label></div><p id="pstate" class="dim" role="status" hidden></p>
+  app.innerHTML = backHead(t(title)) + `<div class="photos" id="pics" style="margin-bottom:6px"></div><p id="ptap" class="small dim">${t('cropTap')}</p><div class="row" style="margin-bottom:16px"><button class="grow" data-do="scanSide" id="padd"></button><label class="btn grow" style="color:inherit;font-size:16px"><span id="ppick"></span><input id="side2" type="file" accept="image/*"></label></div><p id="pstate" class="dim" role="status" hidden></p>
     <details id="raw" class="panel" hidden><summary>${t('rawText')}</summary><p class="small dim" style="margin:8px 0">${t('rawHint')}</p><div class="chips" style="margin:0"></div></details>
     <div id="qrs" class="panel" hidden></div><form id="form" class="panel" novalidate><div class="grid form">${FORM.map(field).join('')}</div>${dl('evs', 'event')}${dl('chs', 'chain')}<div class="row" style="margin-top:16px"><button class="main grow" type="submit">${t('save')}</button><button type="button" data-do="back">${t('cancel')}</button></div></form>`;
   pics(); rawChips(draft?.raw || []); qrList();
@@ -326,24 +336,31 @@ function rawChips(list) {
   $('#raw').hidden = false;
   $('#raw .chips').insertAdjacentHTML('beforeend', list.map(r => `<button type="button" class="chip" data-do="raw" data-v="${esc(r)}">${esc(r)}</button>`).join(''));
 }
-/** Foto im Formular ergänzen und sofort lesen. Bereits ausgefüllte Felder bleiben unverändert. */
-async function addSide(file) {
-  const f = form$, side = f.front ? 'back' : 'front', id = uid(); let blob;
-  try { blob = await shrink(file); } catch { return toast(t('badPhoto')); }
-  await write([['photos', { id, blob }]]);
+/** Zuschnitt eines Fotos im Formular ändern. */
+async function recrop(id) {
+  const f = form$, p = await read('photos', id); if (!p || form$ !== f) return;
+  const src = p.src || p.blob, q = await adjust(src, p.src && p.quad, t); if (!q || form$ !== f) return;
+  const r = await cut(src, { quad: q, exact: true });
+  if (r && form$ === f) await setSide({ src, ...r }, f.front === id ? 'front' : 'back');
+}
+/** Foto im Formular ergänzen oder ersetzen und sofort lesen. Bereits ausgefüllte Felder bleiben unverändert. */
+async function setSide(rec, side) {
+  const f = form$, id = uid(), blob = rec.blob; side ||= f.front ? 'back' : 'front';
+  const photo = { src: rec.src, quad: rec.quad, id, blob }, before = f[side];
+  await write([['photos', photo]]);
   if (form$ !== f) return write([['photos', id]]);
   f[side] = id; f.added.push(id); pics();
-  if (f.draft) { f.draft[side] = id; await write([['drafts', { ...f.draft }]]); }
-  const codes = await scanQr(file);
+  if (f.draft) { f.draft[side] = id; await write([['drafts', { ...f.draft }], ...(before ? orphans([before], [...cards, ...drafts]) : [])]); }
+  const codes = await scanQr(blob);
   if (f.draft && codes.length) { f.draft.qr = [...new Set([...(f.draft.qr || []), ...codes])]; await write([['drafts', { ...f.draft }]]); }
   addQr(f, codes);
   const note = m => { if (form$ === f) { $('#pstate').hidden = !m; $('#pstate').textContent = m; } };
-  note(t('backRead'));
+  note(t('sideRead'));
   try {
     if (!ocr.ready) await prepare();
     const r = await ask({ blob });
     if (form$ !== f) return;
-    if (r.turned) { const fixed = await turn(blob, r.turned); if (form$ !== f) return; await write([['photos', { id, blob: fixed }]]); pics(); }
+    if (r.turned) { const fixed = await turn(blob, r.turned); if (form$ !== f) return; await write([['photos', { ...photo, blob: fixed }]]); pics(); }
     const got = r.lines.length ? parse(r.lines) : null, el = k => $('#e-' + k);
     if (form$ !== f) return;
     if (!got) return note(t('backFail'));
@@ -354,7 +371,7 @@ async function addSide(file) {
   } catch (e) { console.error(e); note(t('backFail')); }
 }
 function pics() {
-  $('#pics').innerHTML = [form$.front, form$.back].filter(Boolean).map(p => `<img data-photo="${p}" alt="">`).join(''); $('#pics').hidden = !form$.front;
+  $('#pics').innerHTML = [form$.front, form$.back].filter(Boolean).map(p => `<img data-photo="${p}" data-crop="${p}" tabindex="0" role="button" alt="${t('cropEdit')}">`).join(''); $('#pics').hidden = $('#ptap').hidden = !form$.front;
   $('#padd').textContent = t(form$.front ? 'addBack' : 'addFront'); $('#ppick').textContent = t(form$.front ? 'pickBack' : 'pickFront'); showPhotos($('#pics'));
 }
 async function submit() {
@@ -386,9 +403,12 @@ async function submit() {
   }
   const old = base.id && !twin ? orphans([base.front, base.back, ...form$.added], [...cards.filter(x => x.id !== c.id), c]) : orphans(form$.added, [...cards, c]);
   await write([...ops, ...old, ['contacts', c], ...(draft ? [['drafts', draft.id]] : [])]);
+  slim(photosOf(c));
   put(cards, c); finish(draft); toast(msg); after(draft, `card-${c.id}`);
   if (cards.length === 1) navigator.storage?.persist?.();
 }
+/** Nach dem Speichern genügt der Zuschnitt, das große Original kann weg. */
+async function slim(ids) { for (const id of ids) { const p = await read('photos', id); if (p?.src) await write([['photos', { id, blob: p.blob }]]); } }
 const finish = d => { form$ = null; if (d) drafts = drafts.filter(x => x !== d); };
 const after = (draft, to) => { const next = draft && drafts.find(d => d.state === 'ready'); location.replace('#' + (next ? 'draft-' + next.id : to)); };
 
@@ -456,6 +476,8 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompter = e;
 const DO = {
   back() { history.length > 1 ? history.back() : location.replace('#cards'); },
   filters() { open = !open; filterBox(); if (!open) scrollTo(0, 0); }, reset() { F = {}; filterBox(); list(); }, unfilter(b) { delete F[b.dataset.k]; filterBox(); list(); }, grow() { shown += 60; list(); },
+  scan() { const i = info(); openScanner({ t, save: c => addDraft(c, i).catch(console.error), onFile: f => capture([f], i) }); },
+  scanSide() { const f = form$; openScanner({ t, single: true, save: c => form$ === f && setSide(c.front), onFile: async x => { try { const r = await fromFile(x); if (form$ === f) setSide(r); } catch { toast(t('badPhoto')); } } }); },
   prep() { prepare().then(pump, () => {}); progress(); }, pump,
   reread(b) { const d = drafts.find(x => x.id === b.dataset.id); d.state = 'new'; pump(); },
   async drop(b) { const d = drafts.find(x => x.id === b.dataset.id); drafts = drafts.filter(x => x !== d); await write([['drafts', d.id], ...orphans([d.front, d.back], cards)]); draftList(); nav(); },
@@ -479,6 +501,7 @@ const DO = {
   async install() { await prompter.prompt(); prompter = null; render(); },
 };
 document.addEventListener('click', e => {
+  const im = e.target.closest('[data-crop]'); if (im) return recrop(im.dataset.crop);
   const b = e.target.closest('[data-do],[data-go]'); if (!b || b.disabled) return;
   if (b.dataset.go) location.hash = b.dataset.go; else DO[b.dataset.do](b);
 });
@@ -495,15 +518,16 @@ document.addEventListener('change', async e => {
   else if (i.id === 'sort') { sort = i.value; list(); }
   else if (i.id === 'lang') { lang = i.value; store.set('lang', lang); render(); }
   else if (i.id === 'ev' || i.id === 'ed') last();
-  else if (i.id === 'cam' || i.id === 'gal') { const f = [...i.files]; last(); i.value = ''; await capture(f, { event: $('#ev').value.trim(), date: $('#ed').value }, i.id === 'gal' && $('#pair').checked); }
+  else if (i.id === 'gal') { const f = [...i.files]; last(); i.value = ''; await capture(f, info(), $('#pair').checked); }
   else if (i.id === 'imp') { const f = i.files[0]; i.value = ''; if (f) await restore(f); }
-  else if (i.id === 'side' || i.id === 'side2') { const f = i.files[0]; i.value = ''; if (f && form$) await addSide(f); }
+  else if (i.id === 'side2') { const f = i.files[0], g = form$; i.value = ''; if (f && g) { try { const r = await fromFile(f); if (form$ === g) await setSide(r); } catch (x) { toast(t('badPhoto')); } } }
 });
 document.addEventListener('submit', e => { e.preventDefault(); submit(); });
 const last = () => store.set('last', { event: $('#ev').value.trim(), date: $('#ed').value, on: today() });
 
 let pos = 0, prev = 'cards';
 function render() {
+  closeOverlays();
   if (prev === 'cards') pos = scrollY;
   urls.forEach(URL.revokeObjectURL); urls = [];
   // Formular ohne Speichern verlassen: neu aufgenommene Fotos nicht liegen lassen
